@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Scan & Bluetooth Bill PoS</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <style>
+        #reader video {
+            object-fit: cover;
+            border-radius: 0.5rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen font-sans">
+
+    <header class="bg-emerald-600 text-white shadow-md p-4">
+        <div class="container mx-auto flex justify-between items-center flex-wrap gap-2">
+            <h1 class="text-xl font-bold tracking-wide flex items-center gap-2">
+                🤖 AI-Assisted RetailBill PoS
+            </h1>
+            <div class="flex items-center gap-3">
+                <button id="btn-bluetooth" onclick="connectBluetoothPrinter()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded text-sm font-semibold flex items-center gap-1.5 transition shadow-sm">
+                    🔵 Connect Printer
+                </button>
+                <span class="bg-emerald-700 px-3 py-1.5 rounded text-sm font-semibold">Smart Counter #01</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <section class="lg:col-span-5 flex flex-col gap-6">
+            
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                <h2 class="text-lg font-semibold text-gray-700 mb-3 flex items-center gap-2">
+                    📷 Live Scan Engine
+                </h2>
+                <div id="reader" class="w-full bg-gray-50 rounded-lg overflow-hidden border border-dashed border-gray-300"></div>
+                
+                <div class="mt-3 flex justify-between items-center text-xs text-gray-500">
+                    <span>Auto-detects: Barcodes & QR Codes</span>
+                    <span id="scan-status" class="text-green-600 font-medium">● Scanner Active</span>
+                </div>
+                <div class="mt-3 pt-2 text-xs border-t border-gray-100 text-gray-700">
+                    <strong>Last Scanned Data:</strong>
+                    <span id="scan-result" class="text-gray-900 font-mono font-bold bg-gray-100 px-1.5 py-0.5 rounded ml-1">None</span>
+                </div>
+            </div>
+
+            <div id="alert-toast" class="hidden p-3 rounded-lg text-sm font-medium transition-all duration-300"></div>
+
+        </section>
+
+        <section class="lg:col-span-7 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col justify-between overflow-hidden">
+            
+            <div class="p-4 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
+                <div>
+                    <h2 class="text-lg font-bold text-gray-800">Current Invoice</h2>
+                    <p class="text-xs text-gray-500" id="live-timestamp"></p>
+                </div>
+                <button onclick="clearCart()" class="text-xs font-semibold text-red-600 hover:bg-red-50 px-2 py-1.5 rounded transition">
+                    Clear Bill
+                </button>
+            </div>
+
+            <div class="flex-1 p-4 overflow-y-auto max-h-[520px] min-h-[350px]" id="cart-items-container">
+                <div id="empty-cart-state" class="flex flex-col items-center justify-center h-full text-gray-400 py-12">
+                    <span class="text-4xl mb-2">🛒</span>
+                    <p class="font-medium text-gray-500">No items scanned yet</p>
+                    <p class="text-xs max-w-xs text-center mt-1">Hold any product barcode steadily in front of the camera.</p>
+                </div>
+
+                <ul id="cart-list" class="divide-y divide-gray-100 hidden"></ul>
+            </div>
+
+            <div class="bg-gray-50 p-4 border-t border-gray-200 shadow-[0_-4px_12px_rgba(0,0,0,0.03)]">
+                <div class="space-y-1.5 text-sm text-gray-600 mb-4">
+                    <div class="flex justify-between">
+                        <span>Subtotal:</span>
+                        <span id="bill-subtotal" class="font-mono font-medium">₹0.00</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>CGST + SGST (Estimated 18%):</span>
+                        <span id="bill-tax" class="font-mono font-medium">₹0.00</span>
+                    </div>
+                    <div class="flex justify-between text-base font-bold text-gray-900 pt-2 border-t border-dashed border-gray-200">
+                        <span>Grand Total:</span>
+                        <span id="bill-total" class="font-mono text-xl text-emerald-600">₹0.00</span>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="printBluetoothReceipt()" class="bg-blue-600 text-white py-2.5 rounded-lg font-semibold text-sm hover:bg-blue-700 transition flex items-center justify-center gap-1.5 shadow-sm">
+                        🖨️ Bluetooth Print
+                    </button>
+                    <button onclick="checkoutBill()" class="bg-emerald-600 text-white py-2.5 rounded-lg font-semibold text-sm hover:bg-emerald-700 transition shadow-sm shadow-emerald-200">
+                        Complete Checkout
+                    </button>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <div id="new-product-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-xl shadow-xl border w-full max-w-md p-6 animate-in fade-in zoom-in-95 duration-200">
+            <h3 class="text-lg font-bold text-gray-800 mb-2 flex items-center gap-2">
+                ✨ New Barcode Detected
+            </h3>
+            <p class="text-xs text-gray-500 mb-4">This barcode isn't registered in your database yet. Fill details below to save it permanently.</p>
+            
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-500 mb-1">BARCODE CODE (SKU)</label>
+                    <input type="text" id="modal-sku" class="w-full bg-gray-100 border rounded-lg px-3 py-2 text-sm font-mono font-bold text-gray-700" readonly>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">PRODUCT NAME</label>
+                    <input type="text" id="modal-name" placeholder="e.g., Oreo Chocolate Biscuit 120g" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">PRICE (₹)</label>
+                    <input type="number" id="modal-price" placeholder="0.00" step="0.01" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+            </div>
+
+            <div class="mt-6 flex justify-end gap-2">
+                <button onclick="closeProductModal()" class="px-4 py-2 text-sm font-medium text-gray-500 hover:bg-gray-100 rounded-lg transition">Cancel</button>
+                <button onclick="saveNewProductFromModal()" class="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition shadow-sm">Save & Add Item</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. LOCAL DATABASE ENGINE (IndexedDB)
+        // ==========================================
+        let db;
+        const DB_NAME = "PosRetailDB";
+        const STORE_NAME = "products";
+
+        // Fallback default mock database entries if user clears storage
+        const initialMockData = {
+            "1001": { sku: "1001", name: "Maggi 2-Min Noodles 70g", price: 14.00 },
+            "1002": { sku: "1002", name: "Amul Butter Pack 100g", price: 56.00 },
+            "1003": { sku: "1003", name: "Tata Salt Iodized 1kg", price: 28.00 },
+            "1004": { sku: "1004", name: "Catch Coriander Powder 100g", price: 32.00 },
+            "012345678905": { sku: "012345678905", name: "Britannia Marie Gold Biscuit", price: 30.00 },
+            "7622202253652": { sku: "7622202253652", name: "Mondelez Snack Pack", price: 40.00 }
+        };
+
+        function initDatabase() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, 1);
+
+                request.onupgradeneeded = function(event) {
+                    db = event.target.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        const store = db.createObjectStore(STORE_NAME, { keyPath: "sku" });
+                        
+                        // Seed default local Indian inventory items directly into storage setup
+                        Object.values(initialMockData).forEach(product => {
+                            store.add(product);
+                        });
+                    }
+                };
+
+                request.onsuccess = function(event) {
+                    db = event.target.result;
+                    resolve(db);
+                };
+
+                request.onerror = function(event) {
+                    reject("IndexedDB loading sequence error code failed");
+                };
+            });
+        }
+
+        // Database Lookup Helpers
+        function dbGetProduct(sku) {
+            return new Promise((resolve) => {
+                const transaction = db.transaction([STORE_NAME], "readonly");
+                const store = transaction.objectStore(STORE_NAME);
+                const request = store.get(sku);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => resolve(null);
+            });
+        }
+
+        function dbSaveProduct(product) {
+            return new Promise((resolve) => {
+                const transaction = db.transaction([STORE_NAME], "readwrite");
+                const store = transaction.objectStore(STORE_NAME);
+                const request = store.put(product);
+                request.onsuccess = () => resolve(true);
+                request.onerror = () => resolve(false);
+            });
+        }
+
+        // App States
+        let cart = {}; 
+        const GST_RATE = 0.18; 
+        let lastScannedCode = null;
+        let lastScanTime = 0;
+        const SCAN_DEBOUNCE_INTERVAL = 2500; // 2.5s safe lockout interval window
+
+        let bleDevice = null;
+        let bleCharacteristic = null;
+
+        document.getElementById('live-timestamp').innerText = `Session Opened: ${new Date().toLocaleTimeString()}`;
+
+        // Initialize Local Storage system completely upon application launch structure
+        window.addEventListener('DOMContentLoaded', () => {
+            initDatabase().then(() => {
+                showToast("Local Product Database Ready", "success");
+            }).catch(err => {
+                showToast("Database initial failure status", "error");
+            });
+        });
+
+        // ==========================================
+        // 2. LIVE CAMERA SCANNER ENGINE
+        // ==========================================
+        function onScanSuccess(decodedText, decodedResult) {
+            const currentTime = Date.now();
+            const cleanCode = decodedText.trim();
+            
+            // Exit early if item scan loop matches within cooldown window
+            if (cleanCode === lastScannedCode && (currentTime - lastScanTime < SCAN_DEBOUNCE_INTERVAL)) {
+                return; 
+            }
+            
+            // If modal registration box is currently blocking the screen view interface, ignore background feeds
+            if(!document.getElementById('new-product-modal').classList.contains('hidden')) {
+                return;
+            }
+
+            lastScannedCode = cleanCode;
+            lastScanTime = currentTime;
+
+            document.getElementById('scan-result').textContent = cleanCode;
+            
+            const statusIndicator = document.getElementById("scan-status");
+            statusIndicator.innerText = "⚡ Code Detected!";
+            statusIndicator.className = "text-green-600 font-bold animate-ping";
+            
+            setTimeout(() => {
+                statusIndicator.innerText = "● Scanner Active";
+                statusIndicator.className = "text-green-500 font-medium";
+            }, 1000);
+
+            processProductLookup(cleanCode);
+        }
+
+        const scannerInstance = new Html5QrcodeScanner(
+            "reader", { 
+                fps: 30, 
+                qrbox: { width: 300, height: 150 }, 
+                aspectRatio: 1.777778,
+                experimentalFeatures: { useBarCodeDetectorIfSupported: true } 
+            }, false
+        );
+        scannerInstance.render(onScanSuccess, function(err){});
+
+        async function processProductLookup(barcodeValue) {
+            // Find directly inside internal IndexedDB engine storage
+            const product = await dbGetProduct(barcodeValue);
+
+            if (product) {
+                if (cart[barcodeValue]) {
+                    cart[barcodeValue].quantity += 1;
+                } else {
+                    cart[barcodeValue] = { ...product, quantity: 1 };
+                }
+                showToast(`Added: ${product.name}`, "success");
+                renderCart();
+                playBeepSound(); 
+            } else {
+                playBeepSound(); // Beep to notify the clerk
+                openProductModal(barcodeValue);
+            }
+        }
+
+        // ==========================================
+        // 3. NEW PRODUCT CAMERA RECOGNITION POPUP MODALS
+        // ==========================================
+        function openProductModal(barcodeValue) {
+            document.getElementById("modal-sku").value = barcodeValue;
+            document.getElementById("modal-name").value = "";
+            document.getElementById("modal-price").value = "";
+            document.getElementById("new-product-modal").classList.remove("hidden");
+            document.getElementById("modal-name").focus();
+        }
+
+        function closeProductModal() {
+            document.getElementById("new-product-modal").classList.add("hidden");
+        }
+
+        async function saveNewProductFromModal() {
+            const sku = document.getElementById("modal-sku").value;
+            const name = document.getElementById("modal-name").value.trim();
+            const price = parseFloat(document.getElementById("modal-price").value);
+
+            if(!name || isNaN(price) || price <= 0) {
+                alert("Please type a valid item name and structural cost total.");
+                return;
+            }
+
+            const newProductObj = { sku, name, price };
+            
+            // Save inside permanent indexed DB storage records
+            const saved = await dbSaveProduct(newProductObj);
+            
+            if(saved) {
+                closeProductModal();
+                showToast("Product Registered into Database!", "success");
+                
+                // Instantly append straight into shopping cart invoice structure logs
+                cart[sku] = { ...newProductObj, quantity: 1 };
+                renderCart();
+            } else {
+                showToast("Failure creating database records.", "error");
+            }
+        }
+
+        // ==========================================
+        // 4. BLUETOOTH THERMAL PRINTER MANAGEMENT
+        // ==========================================
+        async function connectBluetoothPrinter() {
+            const btn = document.getElementById('btn-bluetooth');
+            try {
+                showToast("Opening Bluetooth device discovery window...", "warning");
+                
+                bleDevice = await navigator.bluetooth.requestDevice({
+                    acceptAllDevices: true,
+                    optionalServices: ['000018f0-0000-1000-8000-00805f9b34fb', '00001101-0000-1000-8000-00805f9b34fb']
+                });
+
+                btn.innerText = "⏳ Connecting...";
+                const server = await bleDevice.gatt.connect();
+                
+                let service;
+                try {
+                    service = await server.getPrimaryService('000018f0-0000-1000-8000-00805f9b34fb');
+                } catch(e) {
+                    service = await server.getPrimaryService('00001101-0000-1000-8000-00805f9b34fb');
+                }
+                
+                const characteristics = await service.getCharacteristics();
+                bleCharacteristic = characteristics.find(c => c.properties.write || c.properties.writeWithoutResponse);
+
+                if (bleCharacteristic) {
+                    btn.innerText = "🟢 Printer Ready";
+                    btn.className = "bg-green-600 text-white px-3 py-1.5 rounded text-sm font-semibold flex items-center gap-1.5";
+                    showToast("Connected to Bluetooth Billing Machine!", "success");
+                } else {
+                    throw new Error("Could not map data paths.");
+                }
+
+            } catch (error) {
+                console.error("Bluetooth connection failure:", error);
+                btn.innerText = "🔴 Connect Failed";
+                btn.className = "bg-red-600 text-white px-3 py-1.5 rounded text-sm font-semibold flex items-center gap-1.5";
+                showToast("Failed to connect printer.", "error");
+            }
+        }
+
+        async function sendRawToPrinter(uint8ArrayData) {
+            if (!bleCharacteristic) {
+                showToast("Please pair your Bluetooth machine first!", "error");
+                return false;
+            }
+            const chunkSize = 20;
+            for (let i = 0; i < uint8ArrayData.length; i += chunkSize) {
+                const chunk = uint8ArrayData.slice(i, i + chunkSize);
+                await bleCharacteristic.writeValueArrayBuffer(chunk.buffer);
+            }
+            return true;
+        }
+
+        async function printBluetoothReceipt() {
+            if (Object.keys(cart).length === 0) {
+                showToast("Cart empty. Add items first.", "error");
+                return;
+            }
+            if (!bleCharacteristic) {
+                showToast("Printer not connected!", "error");
+                return;
+            }
+
+            showToast("Printing receipt...", "warning");
+
+            const ESC = 27;
+            const InitializePrinter = [ESC, 64];
+            const CenterJustify = [ESC, 97, 1];
+            const LeftJustify = [ESC, 97, 0];
+            const BoldOn = [ESC, 69, 1];
+            const BoldOff = [ESC, 69, 0];
+
+            let encoder = new TextEncoder();
+            let commandList = [];
+
+            commandList.push(...InitializePrinter, ...CenterJustify, ...BoldOn);
+            commandList.push(...encoder.encode("AI RETAIL STORE\n"));
+            commandList.push(...BoldOff);
+            commandList.push(...encoder.encode(`Date: ${new Date().toLocaleDateString()}\n`));
+            commandList.push(...encoder.encode("--------------------------------\n"));
+
+            commandList.push(...LeftJustify);
+            let subtotal = 0;
+            Object.keys(cart).forEach(key => {
+                const item = cart[key];
+                const lineTotal = item.price * item.quantity;
+                subtotal += lineTotal;
+                
+                commandList.push(...encoder.encode(`${item.name}\n`));
+                let detailRow = `  ${item.quantity} x Rs.${item.price.toFixed(2)}`;
+                let totalStr = `Rs.${lineTotal.toFixed(2)}`;
+                let spacesCount = 32 - detailRow.length - totalStr.length;
+                let spacing = " ".repeat(spacesCount > 0 ? spacesCount : 1);
+                commandList.push(...encoder.encode(detailRow + spacing + totalStr + "\n"));
+            });
+
+            let tax = subtotal * GST_RATE;
+            let grandTotal = subtotal + tax;
+
+            commandList.push(...encoder.encode("--------------------------------\n"));
+            let totalLine = `GRAND TOTAL: Rs.${grandTotal.toFixed(2)}`;
+            commandList.push(...BoldOn, ...encoder.encode(" ".repeat(32 - totalLine.length) + totalLine + "\n"), ...BoldOff);
+
+            commandList.push(...CenterJustify, ...encoder.encode("\nThank You for Shopping!\n\n\n\n")); 
+
+            const finalPayload = new Uint8Array(commandList);
+            const success = await sendRawToPrinter(finalPayload);
+            if(success) showToast("Receipt Printed!", "success");
+        }
+
+        // ==========================================
+        // 5. INVOICE CART RENDER PROCESSORS
+        // ==========================================
+        function renderCart() {
+            const emptyState = document.getElementById("empty-cart-state");
+            const cartList = document.getElementById("cart-list");
+            const keys = Object.keys(cart);
+
+            if (keys.length === 0) {
+                emptyState.classList.remove("hidden");
+                cartList.classList.add("hidden");
+                updateBillTotals(0);
+                return;
+            }
+
+            emptyState.classList.add("hidden");
+            cartList.className = "divide-y divide-gray-100";
+            cartList.innerHTML = ""; 
+
+            let runningSubtotal = 0;
+
+            keys.forEach(key => {
+                const item = cart[key];
+                const itemLineTotal = item.price * item.quantity;
+                runningSubtotal += itemLineTotal;
+
+                const itemRow = document.createElement("li");
+                itemRow.className = "py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-gray-50 last:border-0";
+                itemRow.innerHTML = `
+                    <div class="flex-1 pr-2">
+                        <h4 class="text-sm font-semibold text-gray-800 leading-tight">${item.name}</h4>
+                        <span class="text-xs text-gray-400 font-mono">SKU: ${item.sku} | Price: ₹${item.price.toFixed(2)}</span>
+                    </div>
+                    <div class="flex items-center justify-between w-full sm:w-auto gap-4">
+                        <div class="flex items-center border rounded-md bg-white">
+                            <button onclick="adjustQuantity('${key}', -1)" class="px-2 py-0.5 text-gray-500 hover:bg-gray-100 font-bold">-</button>
+                            <span class="px-3 py-0.5 text-sm font-mono text-gray-800 bg-gray-50 border-x font-semibold">${item.quantity}</span>
+                            <button onclick="adjustQuantity('${key}', 1)" class="px-2 py-0.5 text-gray-500 hover:bg-gray-100 font-bold">+</button>
+                        </div>
+                        <div class="text-right min-w-[70px]">
+                            <span class="text-sm font-mono font-bold text-gray-700">₹${itemLineTotal.toFixed(2)}</span>
+                        </div>
+                        <button onclick="removeCartItem('${key}')" class="text-gray-400 hover:text-red-500 transition text-sm p-1">🗑️</button>
+                    </div>
+                `;
+                cartList.appendChild(itemRow);
+            });
+
+            updateBillTotals(runningSubtotal);
+        }
+
+        function adjustQuantity(barcodeKey, adjustmentAmount) {
+            if (!cart[barcodeKey]) return;
+            cart[barcodeKey].quantity += adjustmentAmount;
+            if (cart[barcodeKey].quantity <= 0) {
+                removeCartItem(barcodeKey);
+            } else {
+                renderCart();
+            }
+        }
+
+        function removeCartItem(barcodeKey) {
+            if (cart[barcodeKey]) {
+                delete cart[barcodeKey];
+                renderCart();
+            }
+        }
+
+        function clearCart() {
+            if (Object.keys(cart).length === 0) return;
+            if (confirm("Clear current bill?")) {
+                cart = {};
+                renderCart();
+            }
+        }
+
+        function updateBillTotals(subtotal) {
+            const calculatedTax = subtotal * GST_RATE;
+            const grandTotal = subtotal + calculatedTax;
+
+            document.getElementById("bill-subtotal").innerText = `₹${subtotal.toFixed(2)}`;
+            document.getElementById("bill-tax").innerText = `₹${calculatedTax.toFixed(2)}`;
+            document.getElementById("bill-total").innerText = `₹${grandTotal.toFixed(2)}`;
+        }
+
+        function checkoutBill() {
+            if (Object.keys(cart).length === 0) {
+                showToast("Cannot complete checkout. Cart is empty.", "error");
+                return;
+            }
+            printBluetoothReceipt().then(() => {
+                alert(`🎉 Transaction Successful!\nTotal Paid: ${document.getElementById("bill-total").innerText}`);
+                cart = {};
+                renderCart();
+            });
+        }
+
+        function showToast(message, type = "success") {
+            const toast = document.getElementById("alert-toast");
+            toast.innerText = message;
+            toast.className = "p-3 rounded-lg text-sm font-medium transition-all duration-300 block ";
+
+            if (type === "success") toast.className += "bg-green-100 text-green-800 border border-green-200";
+            else if (type === "error") toast.className += "bg-red-100 text-red-800 border border-red-200";
+            else toast.className += "bg-amber-100 text-amber-800 border border-amber-200";
+
+            setTimeout(() => { toast.className = "hidden"; }, 3500);
+        }
+
+        function playBeepSound() {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(1200, audioCtx.currentTime); 
+                gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime); 
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.08); 
+            } catch(e) {}
+        }
+    </script>
+</body>
+</html>
